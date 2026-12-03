@@ -4,13 +4,14 @@
 #include <cmath>
 #include <cstdio>
 #include "Operation.h"
+#include "Complex.h"
 #include "Calculator.h"
 #include "ConsoleUI.h"
 
 using namespace std;
 
 /**
- * @brief Automated <cassert> unit tests for Operation subclasses and Calculator.
+ * @brief Automated <cassert> unit tests for Operation, Complex, and Calculator.
  */
 static int run_all_tests() {
     cout << "=== 1. Polymorphic Operations Tests ===" << endl;
@@ -58,17 +59,14 @@ static int run_all_tests() {
     assert(calc.hasAnswer() == 1);
     assert(fabs(calc.getAns() - 20.0) < 1e-6);
 
-    // Chaining using Ans
     assert(calc.performBinary(mulOp, calc.getAns(), 3.0, &res) == 1);
     assert(fabs(res - 60.0) < 1e-6);
 
-    // Failed operation must NOT overwrite Ans or add history
     int countBefore = calc.getHistoryCount();
     assert(calc.performBinary(divOp, 60.0, 0.0, &res) == 0);
     assert(fabs(calc.getAns() - 60.0) < 1e-6);
     assert(calc.getHistoryCount() == countBefore);
 
-    // Memory M+ / M- / MR / MC
     calc.memoryAdd(15.0);
     calc.memoryAdd(10.0);
     assert(fabs(calc.memoryRecall() - 25.0) < 1e-6);
@@ -77,14 +75,12 @@ static int run_all_tests() {
     calc.memoryClear();
     assert(fabs(calc.memoryRecall() - 0.0) < 1e-6);
 
-    // Dynamic history resize (>8 entries)
     for (int i = 0; i < 10; ++i) {
         assert(calc.performBinary(addOp, static_cast<double>(i), 1.0, &res) == 1);
     }
     assert(calc.getHistoryCount() == 12);
     assert(strcmp(calc.getHistoryEntry(99), "") == 0);
 
-    // Rule of Three deep copy
     Calculator copyCalc(calc);
     Calculator assignCalc;
     assignCalc = calc;
@@ -93,9 +89,50 @@ static int run_all_tests() {
     assert(copyCalc.getHistoryCount() == 0);
     assert(calc.getHistoryCount() == 12);
     assert(assignCalc.getHistoryCount() == 12);
-
     cout << "Calculator Ans, Memory, History & Rule of Three passed." << endl;
-    cout << "\nAll Calculator tests passed!" << endl;
+
+    cout << "\n=== 3. Complex / Imaginary Numbers Tests ===" << endl;
+    Complex z1(3.0, 4.0);
+    Complex z2(1.0, -2.0);
+    Complex zZero(0.0, 0.0);
+
+    assert((z1 + z2) == Complex(4.0, 2.0));
+    assert((z1 - z2) == Complex(2.0, 6.0));
+    assert((z1 * z2) == Complex(11.0, -2.0));
+
+    Complex zDiv = z1.divide(z2, &ok);
+    assert(ok == 1);
+    assert(zDiv == Complex(-1.0, 2.0));
+    z1.divide(zZero, &ok);
+    assert(ok == 0);
+
+    assert(z1.conjugate() == Complex(3.0, -4.0));
+    assert(fabs(z1.magnitude() - 5.0) < 1e-6);
+    assert((z1 != z2) == 1);
+
+    char fmtBuf[48];
+    z1.format(fmtBuf, static_cast<int>(sizeof(fmtBuf)));
+    assert(strcmp(fmtBuf, "3 + 4i") == 0);
+    z2.format(fmtBuf, static_cast<int>(sizeof(fmtBuf)));
+    assert(strcmp(fmtBuf, "1 - 2i") == 0);
+    Complex(0.0, -5.0).format(fmtBuf, static_cast<int>(sizeof(fmtBuf)));
+    assert(strcmp(fmtBuf, "-5i") == 0);
+
+    Complex cOut;
+    assert(calc.hasComplexAnswer() == 0);
+    assert(calc.performComplexOp('*', z1, z2, &cOut) == 1);
+    assert(cOut == Complex(11.0, -2.0));
+    assert(calc.hasComplexAnswer() == 1);
+    assert(calc.getComplexAns() == Complex(11.0, -2.0));
+    assert(calc.performComplexOp('/', z1, zZero, &cOut) == 0);
+    calc.performComplexConjugate(z1, &cOut);
+    assert(cOut == Complex(3.0, -4.0));
+
+    Calculator cCopy(calc);
+    assert(cCopy.getComplexAns() == Complex(3.0, -4.0));
+    cout << "Complex arithmetic, conjugate, magnitude & formatting passed." << endl;
+
+    cout << "\nAll Calculator & Complex tests passed!" << endl;
     return 0;
 }
 
@@ -153,6 +190,90 @@ static void runOperationScreen(Calculator& calc, const ConsoleUI& ui, const Oper
     ui.waitForKey();
 }
 
+static int readComplexInputs(const ConsoleUI& ui, int startY, const char* label,
+                             Complex* outZ, int hasDefault, const Complex& defZ, int statusY) {
+    double r = 0.0;
+    double im = 0.0;
+    ui.gotoxy(4, startY);     cout << label << " Real (a) :";
+    ui.gotoxy(4, startY + 1); cout << label << " Imag (b) :";
+
+    if (ui.readDouble(28, startY, 16, &r, hasDefault, defZ.getReal(), statusY) == 0) return 0;
+    if (ui.readDouble(28, startY + 1, 16, &im, hasDefault, defZ.getImag(), statusY) == 0) return 0;
+    outZ->set(r, im);
+    return 1;
+}
+
+static void screenComplexCalculator(Calculator& calc, const ConsoleUI& ui) {
+    const char* items[] = {
+        "Add Complex        (z1 + z2)",
+        "Subtract Complex   (z1 - z2)",
+        "Multiply Complex   (z1 * z2)",
+        "Divide Complex     (z1 / z2)",
+        "Conjugate          (conj(z))",
+        "Magnitude          (|z|)",
+        "Back to Main Menu"
+    };
+
+    while (1) {
+        char cAnsBuf[48];
+        if (calc.hasComplexAnswer() != 0) {
+            calc.getComplexAns().format(cAnsBuf, static_cast<int>(sizeof(cAnsBuf)));
+        } else {
+            strcpy(cAnsBuf, "(none)");
+        }
+        char sub[96];
+        snprintf(sub, sizeof(sub), "Complex Ans: %s | History: %d", cAnsBuf, calc.getHistoryCount());
+
+        int ch = ui.showMenu("COMPLEX / IMAGINARY CALCULATOR (a + bi)", sub, items, 7);
+        if (ch < 0 || ch == 6) break;
+
+        ui.drawBanner(items[ch], sub);
+        Complex z1, z2, res;
+
+        if (ch <= 3) {
+            const char symbols[] = { '+', '-', '*', '/' };
+            if (readComplexInputs(ui, 5, "z1", &z1, calc.hasComplexAnswer(), calc.getComplexAns(), 10) == 0 ||
+                readComplexInputs(ui, 7, "z2", &z2, 0, Complex(0.0, 0.0), 10) == 0) {
+                ui.showMessage(12, "Cancelled or invalid number.", 1);
+                ui.waitForKey();
+                continue;
+            }
+            if (calc.performComplexOp(symbols[ch], z1, z2, &res) != 0) {
+                char bufA[40], bufB[40], bufR[40], msg[160];
+                z1.format(bufA, sizeof(bufA));
+                z2.format(bufB, sizeof(bufB));
+                res.format(bufR, sizeof(bufR));
+                snprintf(msg, sizeof(msg), "Result: (%s) %c (%s) = %s", bufA, symbols[ch], bufB, bufR);
+                ui.showMessage(12, msg, 0);
+            } else {
+                ui.showMessage(12, "Math Error: cannot divide by (0 + 0i)!", 1);
+            }
+        } else if (ch == 4) {
+            if (readComplexInputs(ui, 5, "z ", &z1, calc.hasComplexAnswer(), calc.getComplexAns(), 8) == 0) {
+                ui.showMessage(10, "Cancelled or invalid number.", 1);
+                ui.waitForKey();
+                continue;
+            }
+            calc.performComplexConjugate(z1, &res);
+            char bufR[48], msg[96];
+            res.format(bufR, sizeof(bufR));
+            snprintf(msg, sizeof(msg), "Conjugate: %s", bufR);
+            ui.showMessage(10, msg, 0);
+        } else if (ch == 5) {
+            if (readComplexInputs(ui, 5, "z ", &z1, calc.hasComplexAnswer(), calc.getComplexAns(), 8) == 0) {
+                ui.showMessage(10, "Cancelled or invalid number.", 1);
+                ui.waitForKey();
+                continue;
+            }
+            char bufA[48], msg[112];
+            z1.format(bufA, sizeof(bufA));
+            snprintf(msg, sizeof(msg), "|%s| = %.6g", bufA, z1.magnitude());
+            ui.showMessage(10, msg, 0);
+        }
+        ui.waitForKey();
+    }
+}
+
 static void screenMemoryAndHistory(Calculator& calc, const ConsoleUI& ui) {
     const char* items[] = {
         "M+  (Add Ans to Memory)",
@@ -201,10 +322,10 @@ static void screenMemoryAndHistory(Calculator& calc, const ConsoleUI& ui) {
         } else if (ch == 4) {
             calc.clearAll();
             ui.drawBanner("RESET CALCULATOR", sub);
-            ui.showMessage(6, "Ans, Memory, and History cleared.", 0);
+            ui.showMessage(6, "Ans, Complex Ans, Memory, and History cleared.", 0);
             ui.waitForKey();
         } else if (ch == 5) {
-            ui.drawBanner("AUTOMATED UNIT TESTS", "Verifying Operation & Calculator");
+            ui.drawBanner("AUTOMATED UNIT TESTS", "Verifying Operation, Complex & Calculator");
             ui.gotoxy(0, 5);
             run_all_tests();
             ui.waitForEsc();
@@ -236,22 +357,30 @@ int main(int argc, char* argv[]) {
         "Modulo         (%)",
         "Power          (^)",
         "Square Root    (sqrt)",
+        "Complex / Imaginary (a + bi)",
         "Memory, History & Tests",
         "Exit"
     };
 
     while (1) {
-        char subtitle[96];
-        if (calc.hasAnswer() != 0) {
-            snprintf(subtitle, sizeof(subtitle), "Ans: %.6g | Memory: %.6g | History: %d",
-                     calc.getAns(), calc.memoryRecall(), calc.getHistoryCount());
+        char cAnsBuf[40];
+        if (calc.hasComplexAnswer() != 0) {
+            calc.getComplexAns().format(cAnsBuf, static_cast<int>(sizeof(cAnsBuf)));
         } else {
-            snprintf(subtitle, sizeof(subtitle), "Ans: (none) | Memory: %.6g | History: %d",
-                     calc.memoryRecall(), calc.getHistoryCount());
+            strcpy(cAnsBuf, "none");
         }
 
-        int choice = ui.showMenu("INTERACTIVE OOP CALCULATOR", subtitle, menuItems, 9);
-        if (choice == -1 || choice == 8) {
+        char subtitle[96];
+        if (calc.hasAnswer() != 0) {
+            snprintf(subtitle, sizeof(subtitle), "Ans: %.6g | zAns: %s | Mem: %.6g | Hist: %d",
+                     calc.getAns(), cAnsBuf, calc.memoryRecall(), calc.getHistoryCount());
+        } else {
+            snprintf(subtitle, sizeof(subtitle), "Ans: none | zAns: %s | Mem: %.6g | Hist: %d",
+                     cAnsBuf, calc.memoryRecall(), calc.getHistoryCount());
+        }
+
+        int choice = ui.showMenu("INTERACTIVE OOP CALCULATOR", subtitle, menuItems, 10);
+        if (choice == -1 || choice == 9) {
             ui.drawBanner("GOODBYE", "Thanks for using Interactive OOP Calculator");
             ui.showMessage(5, "Exiting Calculator.", 0);
             ui.gotoxy(0, 8);
@@ -266,7 +395,8 @@ int main(int argc, char* argv[]) {
             case 4: runOperationScreen(calc, ui, modOp); break;
             case 5: runOperationScreen(calc, ui, powOp); break;
             case 6: runOperationScreen(calc, ui, sqrtOp); break;
-            case 7: screenMemoryAndHistory(calc, ui); break;
+            case 7: screenComplexCalculator(calc, ui); break;
+            case 8: screenMemoryAndHistory(calc, ui); break;
             default: break;
         }
     }

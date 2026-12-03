@@ -43,6 +43,8 @@ void Calculator::appendHistory(const char* entry) {
 Calculator::Calculator() {
     this->ans = 0.0;
     this->hasAns = 0;
+    this->complexAns = Complex(0.0, 0.0);
+    this->hasComplexAns = 0;
     this->memory = 0.0;
     this->historyCapacity = 8;
     this->historyCount = 0;
@@ -52,6 +54,8 @@ Calculator::Calculator() {
 Calculator::Calculator(const Calculator& other) {
     this->ans = other.ans;
     this->hasAns = other.hasAns;
+    this->complexAns = other.complexAns;
+    this->hasComplexAns = other.hasComplexAns;
     this->memory = other.memory;
     this->historyCount = other.historyCount;
     this->historyCapacity = (other.historyCapacity > 0) ? other.historyCapacity : 8;
@@ -77,6 +81,8 @@ Calculator& Calculator::operator=(const Calculator& other) {
 
     this->ans = other.ans;
     this->hasAns = other.hasAns;
+    this->complexAns = other.complexAns;
+    this->hasComplexAns = other.hasComplexAns;
     this->memory = other.memory;
     this->history = newHist;
     this->historyCount = other.historyCount;
@@ -94,7 +100,7 @@ Calculator::~Calculator() {
     this->historyCapacity = 0;
 }
 
-// --- Calculation Execution ---
+// --- Real Calculation Execution ---
 
 int Calculator::performBinary(const Operation& op, double a, double b, double* outResult) {
     int ok = 0;
@@ -126,6 +132,51 @@ int Calculator::performUnary(const Operation& op, double a, double* outResult) {
     return 1;
 }
 
+// --- Complex / Imaginary Calculation Execution ---
+
+int Calculator::performComplexOp(char opSymbol, const Complex& a, const Complex& b, Complex* outResult) {
+    Complex res;
+    int ok = 1;
+
+    switch (opSymbol) {
+        case '+': res = a + b; break;
+        case '-': res = a - b; break;
+        case '*': res = a * b; break;
+        case '/': res = a.divide(b, &ok); break;
+        default: return 0;
+    }
+    if (ok == 0) return 0;
+
+    this->complexAns = res;
+    this->hasComplexAns = 1;
+    if (outResult != nullptr) *outResult = res;
+
+    char bufA[48], bufB[48], bufR[48];
+    a.format(bufA, static_cast<int>(sizeof(bufA)));
+    b.format(bufB, static_cast<int>(sizeof(bufB)));
+    res.format(bufR, static_cast<int>(sizeof(bufR)));
+
+    char logBuf[192];
+    snprintf(logBuf, sizeof(logBuf), "(%s) %c (%s) = %s", bufA, opSymbol, bufB, bufR);
+    appendHistory(logBuf);
+    return 1;
+}
+
+void Calculator::performComplexConjugate(const Complex& a, Complex* outResult) {
+    Complex res = a.conjugate();
+    this->complexAns = res;
+    this->hasComplexAns = 1;
+    if (outResult != nullptr) *outResult = res;
+
+    char bufA[48], bufR[48];
+    a.format(bufA, static_cast<int>(sizeof(bufA)));
+    res.format(bufR, static_cast<int>(sizeof(bufR)));
+
+    char logBuf[160];
+    snprintf(logBuf, sizeof(logBuf), "conj(%s) = %s", bufA, bufR);
+    appendHistory(logBuf);
+}
+
 // --- Ans & Memory Operations ---
 
 double Calculator::getAns() const {
@@ -139,6 +190,19 @@ int Calculator::hasAnswer() const {
 void Calculator::clearAns() {
     this->ans = 0.0;
     this->hasAns = 0;
+}
+
+Complex Calculator::getComplexAns() const {
+    return this->complexAns;
+}
+
+int Calculator::hasComplexAnswer() const {
+    return this->hasComplexAns;
+}
+
+void Calculator::clearComplexAns() {
+    this->complexAns = Complex(0.0, 0.0);
+    this->hasComplexAns = 0;
 }
 
 double Calculator::memoryRecall() const {
@@ -178,6 +242,7 @@ void Calculator::clearHistory() {
 
 void Calculator::clearAll() {
     clearAns();
+    clearComplexAns();
     memoryClear();
     clearHistory();
 }
